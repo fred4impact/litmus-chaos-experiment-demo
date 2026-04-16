@@ -1,0 +1,94 @@
+kind: Deployment
+apiVersion: apps/v1
+metadata:
+  name: frontendapp
+  namespace: book
+  labels:
+    app.kubernetes.io/name: frontendapp
+    app.kubernetes.io/tier: frontend
+    org: bilarn
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontendapp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontendapp
+    spec:
+      # imagePullSecrets:
+      #   - name: awsecr-cred
+      volumes:
+        # Runtime /config.json — patch ConfigMap frontend-runtime-config (see frontend-runtime-configmap.yaml)
+        - name: runtime-config
+          configMap:
+            name: frontend-runtime-config
+      containers:
+        - name: frontendapp
+          image: runtesting/frontend-springbook:v3
+          imagePullPolicy: IfNotPresent
+          volumeMounts:
+            - name: runtime-config
+              mountPath: /usr/share/nginx/html/config.json
+              subPath: config.json
+          # API: default same-origin /books → nginx → backend-svc. Override via VITE_API_URL (build) or ConfigMap apiBaseUrl.
+          ports:
+            - containerPort: 80
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            timeoutSeconds: 5
+            periodSeconds: 5
+          resources:
+            limits:
+              cpu: 200m
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: frontendapp
+    org: bilarn
+  name: frontend-svc
+  namespace: book
+spec:
+  ports:
+    - port: 80
+      protocol: TCP
+      targetPort: 80
+      nodePort: 32001
+  selector:
+    app.kubernetes.io/name: frontendapp
+  type: NodePort
+---
+# In-cluster only (kubectl port-forward svc/frontend-svc-clusterip 8080:80, or from other Pods)
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/name: frontendapp
+    org: bilarn
+  name: frontend-svc-clusterip
+  namespace: book
+spec:
+  type: ClusterIP
+  ports:
+    - port: 80
+      protocol: TCP
+      targetPort: 80
+  selector:
+    app.kubernetes.io/name: frontendapp
